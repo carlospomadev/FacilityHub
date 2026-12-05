@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.facilityhub.app.data.*
 import com.facilityhub.app.ui.theme.FhEspacio
 import com.facilityhub.app.ui.theme.FhIcons
+import com.facilityhub.app.ui.theme.FhTema
 
 // FH-006 / P6-C3: area del INQUILINO (obligaciones de sus ocupaciones vigentes) y revision de proveedores por gestion.
 // Las obligaciones NHOOD se muestran solo para consulta: el backend no devuelve acciones para ellas.
@@ -139,29 +140,29 @@ internal fun textoPeriodicidad(meses: Int?): String? = when (meses) {
 private fun TarjetaObligacion(o: ObligacionInquilinoDto, onAbrir: () -> Unit, onDeclarar: () -> Unit, onSolicitar: () -> Unit) {
     val acciones = o.accionesPermitidas.orEmpty()
     val dias = diasHasta(o.proximaFecha)
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Ver mantenimientos", role = Role.Button, onClick = onAbrir)
-    ) {
-        Column(Modifier.padding(FhEspacio.m), verticalArrangement = Arrangement.spacedBy(FhEspacio.xs)) {
+    // FH-017-UI / B: misma tarjeta que el resto; titulo claro del tipo (el nombre registrado se ve en la pantalla de
+    // mantenimientos, que lo recibe como subtitulo). Acciones y textos de estado sin cambios.
+    TarjetaFh(franja = FhTema.semanticos.local, onClickLabel = "Ver mantenimientos", onClick = onAbrir) {
+        Column(verticalArrangement = Arrangement.spacedBy(FhEspacio.xs)) {
             Row(verticalAlignment = Alignment.Top) {
-                Text(o.tipoMantenimiento, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                EtiquetaUbicacion(false, listOfNotNull(o.local?.let { "Local $it" }, o.instalacion).joinToString(" · "),
+                    modifier = Modifier.weight(1f))
                 Icon(FhIcons.Siguiente, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(listOfNotNull(o.local, o.instalacion).joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(nombreClaroTipo(o.tipoMantenimiento).titulo, style = MaterialTheme.typography.titleMedium)
             FilaChips {
                 // Vencimiento relativo informativo (texto e icono, no solo color).
                 if (dias != null) EstadoChip(textoDias(dias), when { dias < 0 -> Tono.ERROR; dias <= 30 -> Tono.AVISO; else -> Tono.NEUTRO },
                     if (dias < 0) FhIcons.Vencido else FhIcons.Calendario)
-                EstadoChip(if (o.responsable == "INQUILINO") "Responsable: inquilino (gestionas tú el proveedor)" else "Responsable: NHOOD (solo consulta)",
+                // FH-017-UI / C: solo texto; responsable y acciones siguen siendo los que devuelve el backend.
+                EstadoChip(if (o.responsable == "INQUILINO") "Responsable: tú (gestionas el proveedor)" else "Responsable: Gestión del centro · tú solo consultas",
                     if (o.responsable == "INQUILINO") Tono.PRIMARIO else Tono.NEUTRO)
                 o.proveedorDeclarado?.let { d ->
                     EstadoChip("Proveedor declarado: ${d.proveedor} · ${etiquetaDeclaracion(d.estado)}",
                         when (d.estado) { "ACEPTADO" -> Tono.EXITO; "RECHAZADO" -> Tono.ERROR; else -> Tono.AVISO })
                 }
             }
-            DatoEtiquetado("Próxima fecha", fechaCorta(o.proximaFecha))
+            DatoEtiquetado("Próximo vencimiento", fechaCorta(o.proximaFecha))
             textoPeriodicidad(o.periodicidadMeses)?.let { DatoEtiquetado("Periodicidad", it) }
             o.proveedorDeclarado?.let { d ->
                 d.motivoRevision?.takeIf { d.estado == "RECHAZADO" }?.let { Text("Motivo: $it", color = MaterialTheme.colorScheme.error) }
@@ -239,13 +240,23 @@ fun MantenimientosInquilinoScreen(
     var asignarDe by remember { mutableStateOf<MantenimientoInquilinoDetalleDto?>(null) }
     val descargar = rememberDescargaDocumento(flujo)
 
-    PantallaLista(title = "Mantenimientos", subtitle = titulo, onAction = onBack) {
+    // FH-017-UI / C: subtitulo con el nombre claro; el nombre registrado se conserva debajo si es distinto.
+    val nombre = nombreClaroTipo(titulo)
+    PantallaLista(title = "Mantenimientos", subtitle = nombre.titulo, onAction = onBack) {
         item {
+            if (nombre.titulo != titulo && titulo != "Mantenimientos") {
+                Text("Nombre registrado: $titulo", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             MensajesFlujo(flujo, flujo.lecMantenimientosInquilino) { flujo.cargarMantenimientosInquilino(obligacionId) }
             if (flujo.lecMantenimientosInquilino.vacia(flujo.mantenimientosInquilino)) EstadoVacio("Sin mantenimientos en tu ocupación.")
         }
         items(flujo.mantenimientosInquilino, key = { it.id }) { m ->
             val acciones = m.accionesPermitidas.orEmpty()
+            // FH-017-UI / C.1: historicoP5 llega del backend como «sin validacion requerida». Igual que el historial del
+            // backend (HistorialService.P5_CERRADOS), solo se presenta como historico P5 un registro ya cerrado; una
+            // ejecucion futura sembrada sin validacion se muestra con su estado real, sin leyenda historica.
+            val p5 = m.historicoP5 && m.estado in ESTADOS_P5_CERRADOS
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 modifier = Modifier.fillMaxWidth().padding(vertical = FhEspacio.xs)
@@ -253,10 +264,10 @@ fun MantenimientosInquilinoScreen(
                 Column(modifier = Modifier.padding(FhEspacio.m)) {
                     Text(fechaCorta(m.fechaProgramada), style = MaterialTheme.typography.titleSmall)
                     FilaChips {
-                        EstadoChip(etiquetaEstadoInquilino(m.estado, m.historicoP5), if (m.historicoP5) Tono.HISTORICO else tonoEstado(m.estado))
+                        EstadoChip(etiquetaEstadoInquilino(m.estado, p5), if (p5) Tono.HISTORICO else tonoEstado(m.estado))
                     }
                     // FH-006 / P6-D3-6: un registro P5 conserva su estado real, pero no acredita cumplimiento.
-                    if (m.historicoP5) {
+                    if (p5) {
                         Text("Histórico P5 — sin validación: no acredita cumplimiento.", color = MaterialTheme.colorScheme.tertiary,
                             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     }
@@ -469,6 +480,9 @@ internal fun CumplimientoCertificados(c: CumplimientoInquilinoDto, enabled: Bool
 
 // FH-006 / P6-D3-6: estado legible. FINALIZADO en P6 = ejecutado y enviado (pendiente de validar si no hay cumplimiento);
 // en un registro P5 es solo el estado historico, sin validacion.
+/** Estados en los que un registro sin validacion es historico P5 (mismo criterio que el historial del backend). */
+internal val ESTADOS_P5_CERRADOS = setOf("FINALIZADO", "CANCELADO")
+
 internal fun etiquetaEstadoInquilino(estado: String, historicoP5: Boolean) = when {
     historicoP5 && estado == "FINALIZADO" -> "Finalizado (registro P5)"
     else -> etiquetaEstado(estado) ?: estado

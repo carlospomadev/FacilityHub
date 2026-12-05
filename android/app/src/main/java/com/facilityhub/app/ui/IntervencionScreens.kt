@@ -509,7 +509,7 @@ fun BandejaValidacionScreen(flujo: FlujoViewModel, onIntervencion: (Long) -> Uni
                         EstadoChip(etiquetaResultado(p.resultado), if (p.resultado == "CONFORME") Tono.EXITO else Tono.AVISO)
                         if (p.ejecucionAnticipada) EstadoChip("Anticipada", Tono.NEUTRO)
                     }
-                    Text("Ejecución ${p.fechaEjecucion?.let { fechaCorta(it) } ?: "—"} · envío ${p.numeroEnvio} · responsable ${p.responsable}",
+                    Text("Ejecución ${p.fechaEjecucion?.let { fechaCorta(it) } ?: "—"} · envío ${p.numeroEnvio} · responsable: ${responsableLegible(p.responsable) ?: p.responsable}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -526,12 +526,11 @@ fun ProveedoresScreen(flujo: FlujoViewModel, onBack: () -> Unit) {
             if (flujo.lecProveedores.vacia(flujo.proveedores)) EstadoVacio("No hay proveedores registrados.", FhIcons.Proveedores)
         }
         items(flujo.proveedores, key = { it.id }) { p ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                modifier = Modifier.fillMaxWidth().padding(vertical = FhEspacio.xs)
-            ) {
-                Column(modifier = Modifier.padding(FhEspacio.m)) {
-                    Text(p.razonSocial, style = MaterialTheme.typography.titleSmall)
+            // FH-017-UI / B: alias de demostracion solo si CIF y razon social coinciden con el sembrado; el nombre
+            // registrado sigue visible en su propio texto (trazabilidad y prueba automatica).
+            TarjetaFh(modifier = Modifier.padding(vertical = FhEspacio.xs)) {
+                Column {
+                    NombreConRegistro(aliasProveedor(p.cif, p.razonSocial), p.razonSocial, MaterialTheme.typography.titleSmall)
                     p.cif?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     FilaChips {
                         EstadoChip(if (p.activo) "Activo" else "De baja", if (p.activo) Tono.EXITO else Tono.NEUTRO)

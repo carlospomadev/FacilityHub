@@ -145,7 +145,7 @@ private fun EntradaInquilino(h: HistorialInquilinoDto, enabled: Boolean, onDesca
     // El inquilino solo recibe cumplimientos aprobados y certificados compartidos: se presentan tal cual.
     val c = h.cumplimiento
     FilaChips { EstadoChip("Cumplimiento aprobado", Tono.EXITO, FhIcons.Verificado) }
-    Text(h.tipoMantenimiento, style = MaterialTheme.typography.titleMedium)
+    TituloTipoHistorial(h.tipoMantenimiento)
     h.instalacion?.let { DatoEtiquetado("Instalación", it) }
     (c?.fechaEjecucion ?: h.fechaRealizacion)?.let { DatoEtiquetado("Ejecución", fechaCorta(it)) }
     c?.resultado?.let { DatoEtiquetado("Resultado", etiquetaResultado(it)) }
@@ -167,7 +167,7 @@ private fun EntradaInquilino(h: HistorialInquilinoDto, enabled: Boolean, onDesca
 private fun EntradaGestion(h: HistorialGestionDto, p5: Boolean, enabled: Boolean, onDescargar: (Long, String) -> Unit) {
     // HISTORICO_P5 nunca se presenta como aprobado: etiqueta del backend y estilo atenuado.
     FilaChips { EstadoChip(h.etiqueta, tonoRegistroHistorial(h.tipoRegistro), iconoRegistroHistorial(h.tipoRegistro)) }
-    Text(h.tipoMantenimiento, style = MaterialTheme.typography.titleMedium)
+    TituloTipoHistorial(h.tipoMantenimiento)
     h.instalacion?.let { DatoEtiquetado("Instalación", it) }
     if (h.intervencionId != null) {
         DatoEtiquetado("Ejecución", fechaCorta(h.fechaEjecucion).ifBlank { "—" })
@@ -179,7 +179,7 @@ private fun EntradaGestion(h: HistorialGestionDto, p5: Boolean, enabled: Boolean
         DatoEtiquetado("Programado", fechaCorta(h.fechaProgramada).ifBlank { "—" })
         h.fechaRealizacion?.let { DatoEtiquetado("Realizado", fechaCorta(it)) }
     }
-    h.responsable?.let { DatoEtiquetado("Responsable", it) }
+    h.responsable?.let { DatoEtiquetado("Responsable", responsableLegible(it) ?: it) }
     DatoEtiquetado("Estado", "${etiquetaEstadoInquilino(h.estadoMantenimiento.orEmpty(), p5)}")
     h.observaciones?.takeIf { it.isNotBlank() }?.let { DatoEtiquetado("Observaciones", it) }
     h.documentos.orEmpty().forEach { d ->
@@ -192,5 +192,15 @@ private fun EntradaGestion(h: HistorialGestionDto, p5: Boolean, enabled: Boolean
             },
             accion = { BotonDescargar(d.nombreOriginal, enabled) { onDescargar(d.id, d.nombreOriginal) } }
         )
+    }
+}
+
+/** FH-017-UI / C: titulo claro del tipo y, si es distinto, el nombre registrado debajo (trazabilidad). */
+@Composable
+private fun TituloTipoHistorial(tipo: String) {
+    val nombre = nombreClaroTipo(tipo)
+    Text(nombre.titulo, style = MaterialTheme.typography.titleMedium)
+    if (nombre.titulo != tipo) {
+        Text("Nombre registrado: $tipo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

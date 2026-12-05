@@ -29,6 +29,26 @@ VALUES ('Usuario', 'Inquilino B Demo', '$($ib.email)', crypt('$($ib.password)', 
 -- Fechas de inicio holgadas para que la demo funcione en cualquier fecha futura.
 UPDATE ocupaciones_local SET fecha_inicio = LEAST(fecha_inicio, DATE '$inicio') WHERE activo;
 UPDATE obligaciones_mantenimiento SET fecha_inicio = LEAST(fecha_inicio, DATE '$inicio');
+-- FH-017 / QA-01: V2 siembra el mantenimiento PCI de L-101 con fecha fija 2026-12-15; desde el 30/11 entraba en el
+-- preaviso de 15 dias y descuadraba el panel inicial. Se reprograma SOLO ese registro a hoy+45 (fuera del preaviso).
+-- Barreras: base y puerto de la demo, y exactamente una fila; si no, error y la transaccion entera se deshace.
+DO `$`$
+DECLARE n integer;
+BEGIN
+    IF current_database() <> 'facilityhub_demo' OR inet_server_port() <> 55440 THEN
+        RAISE EXCEPTION 'QA-01: destino no permitido (% en puerto %)', current_database(), inet_server_port();
+    END IF;
+    UPDATE mantenimientos m SET fecha_programada = DATE '$(& $f 45)'
+    FROM obligaciones_mantenimiento o, locales l, tipos_mantenimiento t
+    WHERE o.id = m.obligacion_id AND l.id = o.local_id AND t.id = o.tipo_mantenimiento_id
+      AND l.codigo = 'L-101' AND t.codigo = 'PCI-TRIM' AND m.estado = 'PROGRAMADO'
+      AND m.fecha_programada = DATE '2026-12-15' AND m.descripcion = 'Revision PCI trimestral';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n <> 1 THEN
+        RAISE EXCEPTION 'QA-01: se esperaba exactamente 1 mantenimiento V2 que reprogramar y hay %', n;
+    END IF;
+END
+`$`$;
 -- Zona comun: instalacion, tipo y obligacion NHOOD sin local.
 INSERT INTO tipos_mantenimiento (codigo, nombre, descripcion, periodicidad_meses, requiere_documento)
 VALUES ('ZC-PRES-TRIM', 'Revision grupo de presion (zona comun)', 'Revision trimestral del grupo de presion de agua', 3, TRUE);
@@ -45,9 +65,13 @@ VALUES ((SELECT o.id FROM obligaciones_mantenimiento o JOIN locales l ON l.id = 
         'Revision PCI registrada antes de la validacion (historico P5)', 'Acta en papel archivada', FALSE);
 COMMIT;
 "@
+    # FH-017 / QA-01: identidad del servidor antes de escribir (solo la base desechable de la demo, nunca 5432).
+    $destino = Invoke-Psql "SELECT current_database() || ':' || inet_server_port();"
+    if ($destino -ne "facilityhub_demo:55440" -or $script:Demo.PuertoBD -ne 55440) { Stop-Demo "Destino SQL no permitido para la siembra ($destino)." }
     Invoke-Psql $sqlMaestros | Out-Null
     $sqlMaestros = $null
     Write-Ok "Datos maestros y cuentas sin API preparados (inquilino B, zona comun, registro P5)"
+    Write-Ok "QA-01: mantenimiento PCI de V2 (L-101) reprogramado de 2026-12-15 a $(& $f 45) (1 fila, base $destino)"
 
     $id = { param([string]$sql) [long](Invoke-Psql $sql) }
     $O1 = & $id "SELECT o.id FROM facilityhub.obligaciones_mantenimiento o JOIN facilityhub.locales l ON l.id=o.local_id JOIN facilityhub.tipos_mantenimiento t ON t.id=o.tipo_mantenimiento_id WHERE l.codigo='L-101' AND t.codigo='PCI-TRIM';"

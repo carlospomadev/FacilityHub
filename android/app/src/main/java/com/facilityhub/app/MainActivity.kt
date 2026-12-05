@@ -601,6 +601,7 @@ private fun NavGraphBuilder.rutasCentro(nav: NavHostController, vm: FacilityView
             vm = vm,
             localId = localId,
             localNombre = nombre,
+            centroId = centroId,
 
             onNuevaInstalacion = { nav.navigate("instalacion-nueva/$centroId/${enc(centroNombre)}/$localId") },
             onNuevaObligacion = { nav.navigate("obligacion-nueva/$centroId/${enc(centroNombre)}/$localId") },

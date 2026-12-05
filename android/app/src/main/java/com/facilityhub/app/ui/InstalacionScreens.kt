@@ -21,6 +21,7 @@ import com.facilityhub.app.data.InstalacionCentroDto
 import com.facilityhub.app.data.LocalDto
 import com.facilityhub.app.ui.theme.FhEspacio
 import com.facilityhub.app.ui.theme.FhIcons
+import com.facilityhub.app.ui.theme.FhTema
 
 // FH-010A / RF-07: consulta de instalaciones del centro y formulario de alta (solo gestion).
 
@@ -52,10 +53,13 @@ fun InstalacionesCentroScreen(
         vm.cargarInstalacionesCentro(centroId)
         vm.cargarObligacionesCentro(centroId)
     }
-    val grupos = vm.instalacionesCentro.groupBy { it.localId }
+    val insZc = vm.instalacionesCentro.filter { it.localId == null }
+    val gruposLocales = vm.instalacionesCentro.filter { it.localId != null }.groupBy { it.localId }
     val obligacionesZc = vm.obligacionesCentro.filter { it.localId == null }
 
-    PantallaLista(title = "Instalaciones", subtitle = centroNombre, onAction = onBack) {
+    // FH-017-UI / Etapa B: primero las zonas comunes (sus instalaciones y obligaciones) y despues las instalaciones de
+    // cada local. Mismas lecturas, acciones y etiquetas de los botones.
+    PantallaLista(title = "Zonas comunes e instalaciones", subtitle = centroNombre, onAction = onBack) {
         item {
             AvisoInstalacion(vm)
             AvisoObligacion(vm)
@@ -65,17 +69,23 @@ fun InstalacionesCentroScreen(
                 Spacer(Modifier.width(FhEspacio.s))
                 Text("Registrar instalación")
             }
-            Spacer(Modifier.height(FhEspacio.m))
             if (vm.lecInstalacionesCentro.vacia(vm.instalacionesCentro)) EstadoVacio("Este centro no tiene instalaciones registradas.")
         }
-        grupos.forEach { (localId, lista) ->
-            item(key = "grupo-${localId ?: "zc"}") { SectionTitle(ubicacionInstalacion(lista.first())) }
-            items(lista, key = { it.id }) { instalacion -> FilaInstalacion(instalacion) }
+        item(key = "zc-titulo") {
+            SeccionConAyuda("Zona común", "Espacios compartidos del centro: no pertenecen a ningún local.")
+        }
+        if (insZc.isNotEmpty()) item(key = "zc-instalaciones") {
+            TarjetaFh(franja = FhTema.semanticos.zonaComun) {
+                insZc.forEachIndexed { i, ins ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FilaInstalacionFicha(ins.nombre, ins.tipo, ins.estado)
+                }
+            }
         }
         // FH-010B / RF-09: obligaciones de zona comun (las de cada local estan en su detalle).
         item(key = "obligaciones-zc") {
-            Spacer(Modifier.height(FhEspacio.l))
-            SectionTitle("Obligaciones de zona común")
+            Spacer(Modifier.height(FhEspacio.s))
+            SeccionConAyuda("Obligaciones de zona común", "Revisiones periódicas de las instalaciones compartidas.")
             EstadoLectura(vm.lecObligacionesCentro) { vm.cargarObligacionesCentro(centroId, forzar = true) }
             if (onNuevaObligacion != null && vm.puedeGestionar) {
                 OutlinedButton(onClick = onNuevaObligacion, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -87,6 +97,18 @@ fun InstalacionesCentroScreen(
             if (vm.lecObligacionesCentro.vacia(obligacionesZc)) EstadoVacio("Sin obligaciones de zona común.")
         }
         items(obligacionesZc, key = { "obl-${it.id}" }) { o -> FilaObligacionCentro(o) }
+        if (gruposLocales.isNotEmpty()) item(key = "locales-titulo") {
+            Spacer(Modifier.height(FhEspacio.s))
+            SeccionConAyuda("Instalaciones de los locales", "Las obligaciones de cada local están en su ficha.")
+        }
+        gruposLocales.forEach { (localId, lista) ->
+            item(key = "grupo-$localId") {
+                TarjetaFh(franja = FhTema.semanticos.local) {
+                    EtiquetaUbicacion(false, ubicacionInstalacion(lista.first()))
+                    lista.forEach { ins -> FilaInstalacionFicha(ins.nombre, ins.tipo, ins.estado) }
+                }
+            }
+        }
     }
 }
 
