@@ -29,15 +29,23 @@ internal fun AvisoObligacion(vm: FacilityViewModel) {
     DisposableEffect(aviso) { onDispose { vm.consumirAvisoObligacion() } }
 }
 
-/** Fila de una obligacion de zona comun (en «Instalaciones» del centro). */
+/**
+ * Ficha de una obligacion de zona comun (en «Zonas comunes e instalaciones»). FH-017-UI / B: misma ficha que las de los
+ * locales; el nombre registrado del tipo se conserva como dato al pie (trazabilidad, sin repetirlo en el titulo).
+ */
 @Composable
 internal fun FilaObligacionCentro(o: ObligacionCentroDto) {
     Column(Modifier.fillMaxWidth().padding(vertical = FhEspacio.xs)) {
-        Text(o.tipoMantenimiento, style = MaterialTheme.typography.bodyLarge)
-        Text(
-            listOfNotNull(o.instalacion, "Cada ${o.periodicidadMeses} meses", "Próxima: ${fechaCorta(o.proximaFecha)}",
-                etiquetaResponsable(o.responsable)).joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        TarjetaObligacionFicha(
+            tipoApi = o.tipoMantenimiento,
+            zonaComun = o.localId == null,
+            ubicacion = if (o.localId == null) "Zona común" else listOfNotNull(o.localCodigo?.let { "Local $it" }, o.localNombre).joinToString(" · "),
+            instalacion = o.instalacion,
+            periodicidadMeses = o.periodicidadMeses,
+            proximaFecha = o.proximaFecha,
+            responsable = o.responsable,
+            onClick = null,
+            tipoRegistrado = o.tipoMantenimiento
         )
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.facilityhub.app.data.*
 import com.facilityhub.app.ui.theme.FhEspacio
 import com.facilityhub.app.ui.theme.FhIcons
+import com.facilityhub.app.ui.theme.FhTema
 
 @Composable
 fun LoginScreen(
@@ -68,6 +69,8 @@ fun LoginScreen(
         vm.login(email = correo, password = password, onSuccess = onLoggedIn)
     }
 
+    // FH-017-UI: sin cabecera azul en el inicio de sesion; iconos de estado segun el tema.
+    IconosBarraEstado(claros = androidx.compose.foundation.isSystemInDarkTheme())
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         // Desplazable y con relleno de teclado: con fuente al 200 % o el teclado abierto todo sigue siendo alcanzable.
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -189,16 +192,10 @@ fun LoginScreen(
 /** Tarjeta de lista pulsable con titulo y lineas secundarias (centros, locales, obligaciones). */
 @Composable
 private fun TarjetaLista(titulo: String, onClick: (() -> Unit)?, contenido: @Composable ColumnScope.() -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-    ) {
-        Column(modifier = Modifier.padding(FhEspacio.l)) {
-            Text(text = titulo, style = MaterialTheme.typography.titleMedium)
-            contenido()
-        }
+    // FH-017-UI: misma tarjeta blanca con borde que el resto de listas.
+    TarjetaFh(onClick = onClick) {
+        Text(text = titulo, style = MaterialTheme.typography.titleMedium)
+        contenido()
     }
 }
 
@@ -229,27 +226,59 @@ fun CentrosScreen(
     ) {
         // FH-006 / P6-C3 y FH-009 / R3: accesos por rol (la navegacion no sustituye a los controles del backend). Panel,
         // avisos y la pestana propia del rol estan en la barra inferior; aqui quedan los demas accesos de gestion.
-        if (accesos.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(FhEspacio.s), modifier = Modifier.fillMaxWidth()) {
-                accesos.forEach { (ruta, etiqueta) ->
-                    OutlinedButton(onClick = { onMenu(ruta) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(etiqueta) }
-                }
-            }
-            Spacer(Modifier.height(FhEspacio.m))
-        }
-
+        // FH-017-UI / A.1: centro primero. La lista de centros va arriba y los accesos de gestion debajo, en el mismo
+        // contenido desplazable (con fuente grande siguen siendo alcanzables). Las etiquetas no cambian (prueba automatica).
         EstadoLectura(vm.lecCentros) { vm.cargarCentros(forzar = true) }
 
-        SectionTitle("Centros comerciales")
-
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(FhEspacio.s)
+            verticalArrangement = Arrangement.spacedBy(FhEspacio.s),
+            contentPadding = PaddingValues(bottom = FhEspacio.l)
         ) {
+            item(key = "titulo-centros") {
+                SeccionConAyuda("Centros comerciales", "Elige un centro para ver sus locales y sus revisiones.")
+            }
             items(vm.centros, key = { it.id }) { centro ->
-                TarjetaLista(centro.nombre, onClick = { onCentro(centro) }) {
-                    TextoSecundario(listOfNotNull(centro.codigo, centro.ciudad).joinToString(" · "))
+                TarjetaCentro(centro) { onCentro(centro) }
+            }
+            if (accesos.isNotEmpty()) {
+                item(key = "gestion") {
+                    Column(Modifier.padding(top = FhEspacio.m)) {
+                        SeccionConAyuda("Gestión", "Validaciones, empresas y datos de los centros")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(FhEspacio.s),
+                            verticalArrangement = Arrangement.spacedBy(FhEspacio.xs),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            accesos.forEach { (ruta, etiqueta) ->
+                                OutlinedButton(onClick = { onMenu(ruta) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(etiqueta) }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+/** FH-017-UI: tarjeta de centro (icono, nombre, codigo y ciudad) que abre el centro. */
+@Composable
+private fun TarjetaCentro(centro: CentroDto, onClick: () -> Unit) {
+    TarjetaFh(onClickLabel = "Abrir ${centro.nombre}", onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) { Icon(FhIcons.Centros, contentDescription = null, modifier = Modifier.size(24.dp)) }
+            }
+            Spacer(Modifier.width(FhEspacio.m))
+            Column(Modifier.weight(1f)) {
+                Text(centro.nombre, style = MaterialTheme.typography.titleMedium)
+                TextoSecundario(listOfNotNull(centro.codigo, centro.ciudad).joinToString(" · "))
+            }
+            Icon(FhIcons.Siguiente, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -268,36 +297,66 @@ fun LocalesScreen(
 ) {
     LaunchedEffect(centroId) {
         vm.cargarLocales(centroId)
+        // FH-017-UI / B: resumen de zonas comunes con las lecturas que ya existian (solo gestion; el resto no las pide).
+        vm.cargarInstalacionesCentro(centroId)
+        vm.cargarObligacionesCentro(centroId)
     }
 
+    // FH-017-UI / Etapa B: detalle del centro. Distingue «Zonas comunes» (lo que no pertenece a ningun local) de
+    // «Locales»; los accesos de gestion quedan debajo con las mismas etiquetas. Los locales siguen en la primera pantalla.
     ScreenScaffold(
-        title = "Locales",
-        subtitle = centroNombre,
+        title = centroNombre,
+        subtitle = "Centro comercial",
         onAction = onBack
     ) {
         EstadoLectura(vm.lecLocales) { vm.cargarLocales(centroId, forzar = true) }
 
-        // FH-010A / RF-07: instalaciones del centro (zona comun y locales) y su alta, solo gestion.
-        if (vm.puedeGestionar) {
-            OutlinedButton(onClick = onInstalaciones, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(FhIcons.Herramienta, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(FhEspacio.s))
-                Text("Instalaciones del centro")
-            }
-            OutlinedButton(onClick = onGestionar, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(FhIcons.Editar, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(FhEspacio.s))
-                Text("Gestionar locales")
-            }
-            Spacer(Modifier.height(FhEspacio.m))
-        }
-
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(FhEspacio.s)
+            verticalArrangement = Arrangement.spacedBy(FhEspacio.s),
+            contentPadding = PaddingValues(bottom = FhEspacio.l)
         ) {
+            // FH-010A / RF-07: las instalaciones y obligaciones del centro solo son accesibles para gestion.
+            if (vm.puedeGestionar) {
+                item(key = "zonas-titulo") {
+                    SeccionConAyuda("Zonas comunes", "Espacios compartidos del centro: no pertenecen a ningún local.")
+                }
+                item(key = "zonas") {
+                    // Recuentos solo con una lectura correcta de ESTE centro (si no, texto generico sin cifras).
+                    val li = vm.lecInstalacionesCentro
+                    val lo = vm.lecObligacionesCentro
+                    val ins = vm.instalacionesCentro.takeIf { li.cargada && li.error == null && li.clave == centroId }
+                    val obl = vm.obligacionesCentro.takeIf { lo.cargada && lo.error == null && lo.clave == centroId }
+                    TarjetaZonasComunes(
+                        instalaciones = ins?.count { it.localId == null },
+                        revisiones = obl?.count { it.localId == null },
+                        onClick = onInstalaciones
+                    )
+                }
+            }
+            item(key = "locales-titulo") {
+                SeccionConAyuda(
+                    if (vm.locales.isEmpty()) "Locales" else "Locales (${vm.locales.size})",
+                    "Cada local con su inquilino, instalaciones y obligaciones."
+                )
+            }
             items(vm.locales, key = { it.id }) { local ->
-                TarjetaLista(local.nombre ?: local.codigo, onClick = { onLocal(local) }) {
-                    TextoSecundario(listOfNotNull(local.codigo, local.planta, local.ubicacion).joinToString(" · "))
+                TarjetaLocalCentro(local) { onLocal(local) }
+            }
+            if (vm.puedeGestionar) {
+                item(key = "gestion") {
+                    Column(Modifier.padding(top = FhEspacio.m), verticalArrangement = Arrangement.spacedBy(FhEspacio.xs)) {
+                        SeccionConAyuda("Gestión", "Altas y datos de este centro")
+                        OutlinedButton(onClick = onInstalaciones, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Icon(FhIcons.Herramienta, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(FhEspacio.s))
+                            Text("Instalaciones del centro")
+                        }
+                        OutlinedButton(onClick = onGestionar, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Icon(FhIcons.Editar, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(FhEspacio.s))
+                            Text("Gestionar locales")
+                        }
+                    }
                 }
             }
         }
@@ -316,15 +375,25 @@ fun LocalDetalleScreen(
     onNuevaInstalacion: (() -> Unit)? = null,
     // FH-010B / RF-09: alta de obligacion en este local (null = sin acceso).
     onNuevaObligacion: (() -> Unit)? = null,
+    // FH-017-UI / B: centro del local, para mostrar el responsable con la lectura de obligaciones del centro (gestion).
+    centroId: Long? = null,
     onBack: () -> Unit
 ) {
     LaunchedEffect(localId) {
         vm.cargarDetalleLocal(localId)
+        centroId?.let { vm.cargarObligacionesCentro(it) }
     }
 
+    // FH-017-UI / Etapa B: ficha del local (quien lo ocupa, que instalaciones tiene y que revisiones le corresponden).
+    // Las acciones y sus etiquetas no cambian; el responsable solo se muestra si la API lo ha devuelto.
+    val local = vm.locales.firstOrNull { it.id == localId }
+    val aliasDelLocal = local?.let { aliasLocal(it.codigo, it.nombre) }
+    val responsables = vm.obligacionesCentro.filter { it.localId == localId }.associate { it.id to it.responsable }
+    val instalacionDe = vm.obligacionesCentro.filter { it.localId == localId }.associate { it.id to it.instalacion }
+
     PantallaLista(
-        title = localNombre,
-        subtitle = "Detalle del local",
+        title = aliasDelLocal ?: localNombre,
+        subtitle = local?.let { "Local ${it.codigo}" } ?: "Detalle del local",
         onAction = onBack
     ) {
         item {
@@ -333,21 +402,34 @@ fun LocalDetalleScreen(
             EstadoLectura(vm.lecLocal) { vm.cargarDetalleLocal(localId, forzar = true) }
         }
 
-        vm.inquilino?.let { inquilino ->
-            item {
-                SectionTitle("Inquilino actual")
-                Text(
-                    text = inquilino.nombreComercial ?: inquilino.razonSocial,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                inquilino.emailContacto?.takeIf { it.isNotBlank() }?.let { TextoSecundario(it) }
-                Spacer(modifier = Modifier.height(FhEspacio.l))
+        item(key = "cabecera") {
+            TarjetaFh(franja = FhTema.semanticos.local) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconoRecuadro(FhIcons.Edificio, zonaComun = false)
+                    Spacer(Modifier.width(FhEspacio.m))
+                    Column(Modifier.weight(1f)) {
+                        NombreConRegistro(aliasDelLocal, local?.nombre ?: localNombre)
+                        local?.let {
+                            Text(listOfNotNull(it.codigo, it.planta, it.ubicacion).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium, color = FhTema.semanticos.local)
+                        }
+                    }
+                }
+                vm.inquilino?.let { inquilino ->
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text("Inquilino actual", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    NombreConRegistro(
+                        aliasInquilino(inquilino.cif, inquilino.razonSocial, inquilino.nombreComercial),
+                        inquilino.nombreComercial ?: inquilino.razonSocial,
+                        MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    inquilino.emailContacto?.takeIf { it.isNotBlank() }?.let { TextoSecundario(it) }
+                }
             }
         }
 
-        item {
-            SectionTitle("Instalaciones")
+        item(key = "instalaciones-titulo") {
+            SeccionConAyuda("Instalaciones", "Equipos del local que necesitan revisiones.")
             if (vm.puedeGestionar && onNuevaInstalacion != null) {
                 OutlinedButton(onClick = onNuevaInstalacion, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Icon(FhIcons.Anadir, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -358,28 +440,13 @@ fun LocalDetalleScreen(
             if (vm.lecLocal.vacia(vm.instalaciones)) EstadoVacio("Sin instalaciones registradas.")
         }
 
-        items(vm.instalaciones, key = { "ins-${it.id}" }) { instalacion ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-                Text(instalacion.nombre, modifier = Modifier.weight(1f))
-                EstadoChip(etiquetaEstadoInstalacion(instalacion.estado),
-                    if (instalacion.estado == "ACTIVA") Tono.EXITO else Tono.NEUTRO)
-            }
+        if (vm.instalaciones.isNotEmpty()) item(key = "instalaciones") {
+            TarjetaInstalaciones(vm.instalaciones)
         }
 
-        item {
-            Spacer(modifier = Modifier.height(FhEspacio.l))
-
-            // FH-006 / P6-D3-4: historial del local para gestion (el INQUILINO accede desde «Mis obligaciones»).
-            if (vm.puedeGestionar) {
-                OutlinedButton(onClick = onHistorial, modifier = Modifier.fillMaxWidth()) {
-                    Icon(FhIcons.Historico, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(FhEspacio.s))
-                    Text("Historial de mantenimientos")
-                }
-                Spacer(modifier = Modifier.height(FhEspacio.m))
-            }
-
-            SectionTitle("Obligaciones de mantenimiento")
+        item(key = "obligaciones-titulo") {
+            Spacer(modifier = Modifier.height(FhEspacio.s))
+            SeccionConAyuda("Obligaciones de mantenimiento", "Revisiones periódicas de este local. Pulsa una para ver sus mantenimientos.")
             if (vm.puedeGestionar && onNuevaObligacion != null) {
                 OutlinedButton(onClick = onNuevaObligacion, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Icon(FhIcons.Anadir, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -392,10 +459,26 @@ fun LocalDetalleScreen(
 
         items(vm.obligaciones, key = { "obl-${it.id}" }) { obligacion ->
             Box(Modifier.padding(vertical = FhEspacio.xs)) {
-                TarjetaLista(obligacion.tipoMantenimiento, onClick = { onObligacion(obligacion) }) {
-                    TextoSecundario("Próxima fecha: ${fechaCorta(obligacion.proximaFecha)}")
-                    TextoSecundario("Cada ${obligacion.periodicidadMeses} meses")
-                }
+                TarjetaObligacionFicha(
+                    tipoApi = obligacion.tipoMantenimiento,
+                    zonaComun = false,
+                    ubicacion = null,
+                    instalacion = obligacion.instalacion ?: instalacionDe[obligacion.id],
+                    periodicidadMeses = obligacion.periodicidadMeses,
+                    proximaFecha = obligacion.proximaFecha,
+                    responsable = responsables[obligacion.id],
+                    onClick = { onObligacion(obligacion) }
+                )
+            }
+        }
+
+        // FH-006 / P6-D3-4: historial del local para gestion (el INQUILINO accede desde «Mis obligaciones»).
+        if (vm.puedeGestionar) item(key = "historial") {
+            Spacer(modifier = Modifier.height(FhEspacio.s))
+            OutlinedButton(onClick = onHistorial, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(FhIcons.Historico, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(FhEspacio.s))
+                Text("Historial de mantenimientos")
             }
         }
     }
@@ -442,16 +525,39 @@ fun MantenimientosScreen(
         vm.cargarMantenimientos(obligacion.id)
     }
 
+    // FH-017-UI / Etapa B: ficha de la obligacion. Que revision es (titulo claro y nombre registrado, por trazabilidad),
+    // donde, cuando vence, quien es responsable y que puede hacer este perfil. Datos de la API; nada se deduce.
+    val nombre = nombreClaroTipo(obligacion.tipoMantenimiento)
+    val local = vm.locales.firstOrNull { it.id == obligacion.localId }
+    val delCentro = vm.obligacionesCentro.firstOrNull { it.id == obligacion.id }
+
     PantallaLista(
-        title = "Mantenimientos",
-        subtitle = obligacion.tipoMantenimiento,
+        // Titulo corto (la barra superior es de una linea); el nombre claro completo va en la tarjeta.
+        title = "Ficha de la obligación",
+        subtitle = local?.let { "Local ${it.codigo}" } ?: "Mantenimientos",
         onAction = onBack
     ) {
-        item {
-            Text(
-                text = "Próxima fecha: ${fechaCorta(proximaFecha)}",
-                style = MaterialTheme.typography.bodyLarge
-            )
+        item(key = "ficha") {
+            TarjetaFh(franja = FhTema.semanticos.local) {
+                EtiquetaUbicacion(false, local?.let { l ->
+                    listOfNotNull("Local ${l.codigo}", aliasLocal(l.codigo, l.nombre) ?: l.nombre).joinToString(" · ")
+                } ?: "Local")
+                Text(nombre.titulo, style = MaterialTheme.typography.titleMedium)
+                FilaChips { ChipPlazo(proximaFecha) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                // FH-017-UI / C: el vencimiento periodico es de la obligacion; las ejecuciones ya programadas tienen su propia
+                // fecha y se listan abajo. Se rotulan distinto para no confundirlas.
+                DatoTarjeta("Próximo vencimiento", fechaCorta(proximaFecha))
+                periodicidadCorta(obligacion.periodicidadMeses)?.let { DatoTarjeta("Frecuencia", it) }
+                (obligacion.instalacion ?: delCentro?.instalacion)?.let { DatoTarjeta("Instalación", it) }
+                responsableLegible(delCentro?.responsable)?.let { DatoTarjeta("Responsable", it) }
+                DatoTarjeta("Tipo registrado", obligacion.tipoMantenimiento)
+                Text(
+                    if (vm.puedeGestionar) "Puedes programar ejecuciones, iniciarlas, asignar la empresa y revisar intervenciones y documentos."
+                    else "Puedes consultar los mantenimientos y sus documentos.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             EstadoLectura(vm.lecMantenimientos) { vm.cargarMantenimientos(obligacion.id, forzar = true) }
             // Estado de la ultima operacion (crear, iniciar).
@@ -502,20 +608,18 @@ fun MantenimientosScreen(
 
         item {
             Spacer(modifier = Modifier.height(FhEspacio.l))
-            SectionTitle("Histórico / programados")
+            SeccionConAyuda("Histórico / programados",
+                "Cada ejecución de esta revisión con su propia fecha. El próximo vencimiento de arriba lo marca la frecuencia.")
             if (vm.lecMantenimientos.vacia(vm.mantenimientos)) EstadoVacio("Sin mantenimientos registrados.")
         }
 
         items(vm.mantenimientos, key = { it.id }) { mantenimiento ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = FhEspacio.xs)
-            ) {
-                Column(
-                    modifier = Modifier.padding(FhEspacio.l)
-                ) {
+            TarjetaFh(modifier = Modifier.padding(vertical = FhEspacio.xs)) {
+                Column {
+                    Text(
+                        if (mantenimiento.fechaRealizacion == null) "Ejecución programada para" else "Ejecución programada el",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         text = fechaCorta(mantenimiento.fechaProgramada),
                         style = MaterialTheme.typography.titleMedium
@@ -816,10 +920,15 @@ private fun TarjetaTrabajoProveedor(
                 }
                 EstadoChip(etiquetaEstado(t.estado) ?: t.estado, tonoEstado(t.estado))
             }
-            // 2. Nombre y ubicacion.
+            // 2. Nombre y ubicacion. FH-017-UI / C: titulo claro; el nombre registrado se conserva debajo si es distinto.
+            val nombre = nombreClaroTipo(t.tipoMantenimiento)
             Row(verticalAlignment = Alignment.Top) {
-                Text(t.tipoMantenimiento, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(nombre.titulo, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Icon(FhIcons.Siguiente, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (nombre.titulo != t.tipoMantenimiento) {
+                Text("Nombre registrado: ${t.tipoMantenimiento}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(listOfNotNull(t.centro, t.local ?: "Zona común").joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -875,7 +984,7 @@ fun TrabajoDetalleScreen(
 
     ScreenScaffold(
         title = "Trabajo",
-        subtitle = vm.trabajo?.tipoMantenimiento ?: "",
+        subtitle = vm.trabajo?.let { nombreClaroTipo(it.tipoMantenimiento).titulo } ?: "",
         onAction = onBack,
         scrollable = true
     ) {
@@ -887,6 +996,7 @@ fun TrabajoDetalleScreen(
             FilaChips { EstadoChip(etiquetaEstado(trabajo.estado) ?: trabajo.estado, tonoEstado(trabajo.estado)) }
             DatoEtiquetado("Fecha programada", fechaCorta(trabajo.fechaProgramada))
             trabajo.descripcion?.let { DatoEtiquetado("Descripción", it) }
+            DatoEtiquetado("Tipo registrado", trabajo.tipoMantenimiento)
 
             Spacer(modifier = Modifier.height(FhEspacio.m))
             SectionTitle("Ubicación")
@@ -896,7 +1006,7 @@ fun TrabajoDetalleScreen(
 
             Spacer(modifier = Modifier.height(FhEspacio.m))
             SectionTitle("Asignación")
-            DatoEtiquetado("Responsable", trabajo.responsable)
+            DatoEtiquetado("Responsable", responsableLegible(trabajo.responsable) ?: trabajo.responsable)
             trabajo.tecnicoAsignado?.let { DatoEtiquetado("Técnico", it) }
             trabajo.asignadoAt?.let { DatoEtiquetado("Asignado", fechaHora(it)) }
 

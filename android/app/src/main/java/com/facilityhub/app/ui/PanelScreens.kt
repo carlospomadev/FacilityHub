@@ -12,20 +12,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.facilityhub.app.data.ResumenGestionDto
 import com.facilityhub.app.data.TrabajoGestionDto
 import com.facilityhub.app.ui.theme.FhEspacio
 import com.facilityhub.app.ui.theme.FhIcons
+import com.facilityhub.app.ui.theme.FhTema
 
 // FH-006 / P6-D3-3: panel de Explotacion (ADMIN y EXPLOTACION). Contadores y listados calculados por el backend
 // (resumen y trabajos de gestion); Android no recalcula estados, vencimientos ni cifras. Solo lectura: las acciones
@@ -52,7 +55,7 @@ fun PanelGestionScreen(
     val abreIntervencion = panel.filtro == FiltroPanel.PENDIENTE_VALIDACION || panel.filtro == FiltroPanel.REQUIERE_CORRECCION
     val lista = rememberLazyListState()
 
-    ScreenScaffold(title = "Panel de Explotación", subtitle = "", onAction = onBack) {
+    ScreenScaffold(title = "Panel de Explotación", subtitle = "Qué requiere atención hoy", onAction = onBack) {
         PullToRefreshBox(
             isRefreshing = panel.refrescando,
             onRefresh = { panel.refrescar() },
@@ -69,31 +72,24 @@ fun PanelGestionScreen(
                     // La fecha la calcula el backend (Europe/Madrid); aqui solo se presenta legible.
                     Text(
                         r?.let { "Datos a ${fechaCorta(it.fecha)} · preaviso de ${it.preavisoDias} días" } ?: "Explotación",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 item(key = "indicadores") {
                     Indicadores(r, panel.filtro, enabled = !panel.loading, onFiltro = panel::seleccionar)
                 }
-                item(key = "accesos") {
-                    Column(verticalArrangement = Arrangement.spacedBy(FhEspacio.s)) {
-                        SectionTitle("Otras bandejas")
-                        AccesoBandeja("Declarados", "Proveedores declarados por inquilinos", r?.declaracionesPendientes,
-                            FhIcons.Bandeja, onDeclaraciones)
-                        AccesoBandeja("Solicitudes", "Solicitudes de proveedor nuevo", r?.solicitudesPendientes,
-                            FhIcons.Solicitud, onSolicitudes)
-                    }
-                }
                 item(key = "cabecera") {
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = FhEspacio.s)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = FhEspacio.xs)) {
                             Text(
                                 panel.filtro.etiqueta + if (panel.cargado) " (${panel.trabajos.size})" else "",
                                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = { panel.refrescar() }, enabled = !panel.loading) { Text("Actualizar") }
                         }
+                        Text(ayudaFiltro(panel.filtro, r?.preavisoDias), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         // Carga inicial o cambio de filtro (sin datos que mostrar); una recarga usa el indicador de deslizar.
                         EstadoCargando(panel.loading && !panel.refrescando)
                         panel.error?.let { msg -> EstadoError(msg, enabled = !panel.loading) { panel.refrescar() } }
@@ -111,9 +107,29 @@ fun PanelGestionScreen(
                         if (intervencion) onIntervencion(id!!) else onMantenimiento(t)
                     }
                 }
+                // FH-017-UI: las otras bandejas van despues de la lista, para que el primer trabajo se vea al abrir el
+                // panel (tambien estan en «Centros» > Gestión).
+                item(key = "accesos") {
+                    Column(verticalArrangement = Arrangement.spacedBy(FhEspacio.s)) {
+                        SeccionConAyuda("Otras bandejas", "Avisos de los inquilinos que Explotación debe atender")
+                        AccesoBandeja("Declarados", "Empresas que los inquilinos dicen tener contratadas", r?.declaracionesPendientes,
+                            FhIcons.Bandeja, onDeclaraciones)
+                        AccesoBandeja("Solicitudes", "Peticiones para dar de alta una empresa nueva", r?.solicitudesPendientes,
+                            FhIcons.Solicitud, onSolicitudes)
+                    }
+                }
             }
         }
     }
+}
+
+/** Frase que explica que contiene la lista elegida (lenguaje claro, FH-017-UI / P0-E). */
+private fun ayudaFiltro(f: FiltroPanel, preaviso: Int?): String = when (f) {
+    FiltroPanel.VENCIDOS -> "Revisiones cuya fecha límite ya ha pasado."
+    FiltroPanel.PROXIMOS -> "Revisiones que vencen " + (preaviso?.let { "en los próximos $it días." } ?: "pronto.")
+    FiltroPanel.PENDIENTE_VALIDACION -> "Trabajos enviados por el proveedor que Explotación debe comprobar."
+    FiltroPanel.REQUIERE_CORRECCION -> "Trabajos devueltos al proveedor para que los corrija."
+    FiltroPanel.SIN_ASIGNAR -> "Trabajos programados que aún no tienen empresa asignada."
 }
 
 @Composable
@@ -124,15 +140,26 @@ private fun Indicadores(
     onFiltro: (FiltroPanel) -> Unit
 ) {
     val valor: (Int?) -> String = { it?.toString() ?: "–" }
+    // Las etiquetas cortas («Vencidos», «Próximos», «Pend. validación»...) las usa la prueba automatica; la explicacion
+    // va debajo. Las cifras son las del backend: no se calcula ninguna aqui.
+    // FH-017-UI / A.1: sin titulos de grupo (ganan altura para la primera tarjeta); el orden de las filas mantiene la
+    // agrupacion: plazos, trabajos enviados por proveedores y asignacion.
     val filas = listOf(
-        listOf(Indicador("Vencidos", valor(r?.vencidos), FiltroPanel.VENCIDOS, FhIcons.Vencido, Tono.ERROR),
-            Indicador("Próximos", valor(r?.proximos), FiltroPanel.PROXIMOS, FhIcons.Calendario, Tono.AVISO)),
-        listOf(Indicador("Pend. validación", valor(r?.pendientesValidacion), FiltroPanel.PENDIENTE_VALIDACION, FhIcons.Reloj, Tono.INFO),
-            Indicador("Corrección", valor(r?.requierenCorreccion), FiltroPanel.REQUIERE_CORRECCION, FhIcons.Editar, Tono.ERROR)),
-        listOf(Indicador("Sin asignar", valor(r?.sinAsignar), FiltroPanel.SIN_ASIGNAR, FhIcons.SinAsignar, Tono.NEUTRO))
+        listOf(
+            Indicador("Vencidos", "Plazo superado", valor(r?.vencidos), FiltroPanel.VENCIDOS, FhIcons.Vencido, Tono.ERROR),
+            Indicador("Próximos", r?.let { "En ${it.preavisoDias} días" } ?: "Vencen pronto",
+                valor(r?.proximos), FiltroPanel.PROXIMOS, FhIcons.Calendario, Tono.AVISO)),
+        listOf(
+            Indicador("Pend. validación", "Por comprobar", valor(r?.pendientesValidacion), FiltroPanel.PENDIENTE_VALIDACION, FhIcons.Reloj, Tono.INFO),
+            Indicador("Corrección", "Devueltos", valor(r?.requierenCorreccion), FiltroPanel.REQUIERE_CORRECCION, FhIcons.Editar, Tono.ERROR)),
+        listOf(
+            Indicador("Sin asignar", "Sin empresa de mantenimiento", valor(r?.sinAsignar), FiltroPanel.SIN_ASIGNAR, FhIcons.SinAsignar, Tono.NEUTRO))
     )
+    // Con fuente grande (>= 130 %) cada indicador ocupa una fila entera: a media anchura se partian las palabras.
+    val grande = LocalDensity.current.fontScale >= 1.3f
+    val filasVisibles = if (grande) filas.flatten().map { listOf(it) } else filas
     Column(verticalArrangement = Arrangement.spacedBy(FhEspacio.s)) {
-        filas.forEach { fila ->
+        filasVisibles.forEach { fila ->
             Row(horizontalArrangement = Arrangement.spacedBy(FhEspacio.s), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 fila.forEach { ind ->
                     TarjetaIndicador(ind, activo = ind.filtro == seleccionado, enabled = enabled,
@@ -145,15 +172,23 @@ private fun Indicadores(
 
 @Composable
 private fun TarjetaIndicador(ind: Indicador, activo: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val (fondo, contenido) = coloresTono(ind.tono)
+    // Inactivo: tarjeta blanca con la cifra en el color del estado. Activo: fondo del estado, borde grueso e icono de
+    // verificacion (la seleccion no depende solo del color).
+    val (fondoTono, contenidoTono) = coloresTono(ind.tono)
+    val acento = when (ind.tono) {
+        Tono.ERROR -> MaterialTheme.colorScheme.error
+        Tono.AVISO -> FhTema.semanticos.aviso
+        Tono.INFO -> FhTema.semanticos.info
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Surface(
-        color = fondo,
-        contentColor = contenido,
-        shape = MaterialTheme.shapes.large,
-        // Seleccion reconocible sin depender del color: borde grueso e icono de verificacion.
-        border = if (activo) BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else null,
+        color = if (activo) fondoTono else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (activo) contenidoTono else MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.medium,
+        border = if (activo) BorderStroke(2.dp, contenidoTono) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = if (activo) 0.dp else 1.dp,
         modifier = modifier
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.medium)
             .semantics {
                 selected = activo
                 stateDescription = if (activo) "Filtro activo" else "Filtro no activo"
@@ -161,20 +196,25 @@ private fun TarjetaIndicador(ind: Indicador, activo: Boolean, enabled: Boolean, 
             .clickable(enabled = enabled, role = Role.Tab, onClickLabel = "Filtrar por ${ind.titulo}", onClick = onClick)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = FhEspacio.m, vertical = FhEspacio.s)) {
-            Icon(ind.icono, contentDescription = null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(FhEspacio.m))
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = FhEspacio.m, vertical = FhEspacio.xs + 2.dp)) {
+            Icon(ind.icono, contentDescription = null, tint = if (activo) contenidoTono else acento, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(FhEspacio.s))
+            Text(ind.valor, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                color = if (activo) contenidoTono else acento)
+            Spacer(Modifier.width(FhEspacio.s))
             Column(Modifier.weight(1f)) {
-                Text(ind.valor, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(ind.titulo, style = MaterialTheme.typography.bodySmall, fontWeight = if (activo) FontWeight.Bold else null)
+                Text(ind.titulo, style = MaterialTheme.typography.titleSmall)
+                Text(ind.ayuda, style = MaterialTheme.typography.bodySmall,
+                    color = if (activo) contenidoTono else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (activo) Icon(FhIcons.Hecho, contentDescription = null, modifier = Modifier.size(20.dp))
+            if (activo) Icon(FhIcons.Hecho, contentDescription = null, modifier = Modifier.size(18.dp))
         }
     }
 }
 
 private data class Indicador(
     val titulo: String,
+    val ayuda: String,
     val valor: String,
     val filtro: FiltroPanel,
     val icono: ImageVector,
@@ -185,8 +225,10 @@ private data class Indicador(
 @Composable
 private fun AccesoBandeja(titulo: String, detalle: String, contador: Int?, icono: ImageVector, onClick: () -> Unit) {
     Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
@@ -194,7 +236,7 @@ private fun AccesoBandeja(titulo: String, detalle: String, contador: Int?, icono
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = FhEspacio.m, vertical = FhEspacio.s)) {
-            Icon(icono, contentDescription = null, modifier = Modifier.size(22.dp))
+            Icon(icono, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(FhEspacio.m))
             Column(Modifier.weight(1f)) {
                 Text(titulo, style = MaterialTheme.typography.titleSmall)
@@ -213,9 +255,10 @@ private fun AccesoBandeja(titulo: String, detalle: String, contador: Int?, icono
 }
 
 /**
- * FH-009 / R4: tarjeta de mantenimiento del panel. Informacion principal: nombre; debajo, plazo (retraso o dias
- * restantes, calculado por el backend), ubicacion, estados con EstadoChip, proveedor y fecha prevista. La franja lateral
- * y el plazo marcan de inmediato los vencidos y los que requieren correccion (con texto, no solo color).
+ * FH-009 / R4 y FH-017-UI: tarjeta de mantenimiento del panel. Jerarquia: ubicacion (zona comun o local) > que se
+ * revisa (titulo en lenguaje claro y, debajo, periodicidad y termino tecnico) > plazo y estados > responsable, empresa
+ * y fecha prevista. La franja lateral y el plazo marcan los vencidos y las correcciones (con texto, no solo color).
+ * Sin empresa asignada se dice «Sin proveedor»: nunca se muestra una empresa de ejemplo.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -230,49 +273,56 @@ internal fun TrabajoCard(t: TrabajoGestionDto, preavisoDias: Int?, accion: Strin
     }
     val franja = when {
         vencido || correccion -> MaterialTheme.colorScheme.error
-        t.estadoIntervencion == "PENDIENTE_VALIDACION" -> coloresTono(Tono.INFO).second
-        proximo -> coloresTono(Tono.AVISO).second
-        else -> MaterialTheme.colorScheme.outline
+        t.estadoIntervencion == "PENDIENTE_VALIDACION" -> FhTema.semanticos.info
+        proximo -> FhTema.semanticos.aviso
+        else -> MaterialTheme.colorScheme.outlineVariant
     }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = accion, role = Role.Button, onClick = onClick)
-    ) {
-        // La franja lateral se dibuja detras del contenido: sin medidas intrinsecas, que con los chips en FlowRow
-        // calculaban una altura menor que la real y recortaban las ultimas lineas con fuente grande.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .drawBehind { drawRect(franja, size = Size(6.dp.toPx(), size.height)) }
-                .padding(start = 6.dp + FhEspacio.m, end = FhEspacio.m, top = FhEspacio.m, bottom = FhEspacio.m),
-            verticalArrangement = Arrangement.spacedBy(FhEspacio.xs)
-        ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(t.tipoMantenimiento, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Icon(FhIcons.Siguiente, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // Plazo en una linea propia: no compite en anchura con el titulo (fuente al 200 %).
-            EstadoChip(textoDias(t.diasHastaVencimiento), tonoPlazo,
-                if (vencido) FhIcons.Vencido else FhIcons.Calendario)
-            Text(listOfNotNull(t.centro, if (t.zonaComun) "Zona común" else t.local).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilaChips {
-                etiquetaEstado(t.estado)?.let { EstadoChip(it, tonoEstado(t.estado)) }
-                t.estadoIntervencion?.let {
-                    EstadoChip(etiquetaValidacion(it), tonoValidacion(it), iconoValidacion(it))
-                }
-                if (t.proveedorAsignado == null) EstadoChip("Sin proveedor", Tono.AVISO, FhIcons.SinAsignar)
-            }
-            Text(
-                listOfNotNull(
-                    t.proveedorAsignado?.let { "Proveedor: $it" },
-                    t.responsable?.let { "Responsable: $it" },
-                    "Fecha prevista: ${fechaCorta(t.fechaProgramada)}"
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+    val nombre = nombreClaroTipo(t.tipoMantenimiento)
+    TarjetaFh(franja = franja, onClickLabel = accion, onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EtiquetaUbicacion(
+                zonaComun = t.zonaComun,
+                texto = listOfNotNull(if (t.zonaComun) "Zona común" else t.local?.let { "Local $it" }, t.centro).joinToString(" · "),
+                modifier = Modifier.weight(1f)
             )
+            Icon(FhIcons.Siguiente, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Text(nombre.titulo, style = MaterialTheme.typography.titleMedium)
+        // FH-017-UI / B: en la lista solo titulo claro y frecuencia; el nombre registrado de la API se ve en el detalle
+        // del mantenimiento (subtitulo de «Intervenciones»), sin repetir la misma idea en la tarjeta.
+        if (nombre.detalle != null) {
+            Text(nombre.detalle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Plazo y estados en una fila que salta de linea si no caben (fuente al 200 %); el plazo va primero.
+        FilaChips {
+            EstadoChip(textoDias(t.diasHastaVencimiento), tonoPlazo, if (vencido) FhIcons.Vencido else FhIcons.Calendario)
+            etiquetaEstado(t.estado)?.let { EstadoChip(it, tonoEstado(t.estado)) }
+            t.estadoIntervencion?.let {
+                EstadoChip(etiquetaValidacion(it), tonoValidacion(it), iconoValidacion(it))
+            }
+            if (t.proveedorAsignado == null) EstadoChip("Sin proveedor", Tono.AVISO, FhIcons.SinAsignar)
+        }
+        explicacionValidacion(t.estadoIntervencion)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = FhEspacio.xs))
+        responsableLegible(t.responsable)?.let { DatoTarjeta("Responsable", it) }
+        t.proveedorAsignado?.let { DatoTarjeta("Empresa", it) }
+        if (!t.fechaProgramada.isNullOrBlank()) DatoTarjeta("Fecha prevista", fechaCorta(t.fechaProgramada))
     }
+}
+
+/** Dato de una tarjeta: etiqueta en gris y valor destacado en la misma linea (salta de linea si no cabe). */
+@Composable
+internal fun DatoTarjeta(etiqueta: String, valor: String) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append("$etiqueta: ") }
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(valor) }
+        },
+        style = MaterialTheme.typography.bodySmall
+    )
 }
 
 // Presentacion del valor calculado por el backend (no se recalcula).

@@ -1,5 +1,8 @@
 package com.facilityhub.app.ui
 
+import android.app.Activity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -7,17 +10,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.facilityhub.app.ui.theme.FhEspacio
 import com.facilityhub.app.ui.theme.FhIcons
 import com.facilityhub.app.ui.theme.FhTema
@@ -236,6 +245,9 @@ private fun MarcoPantalla(
     val menuCuenta = LocalMenuCuenta.current
     val etiqueta = actionLabel ?: "Volver"
     val volver = menuCuenta == null && etiqueta == "Volver"
+    // FH-017-UI: cabecera azul oscuro (identidad FacilityHub) con iconos claros en la barra de estado.
+    val sem = FhTema.semanticos
+    IconosBarraEstado(claros = true)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -244,7 +256,7 @@ private fun MarcoPantalla(
                     Column {
                         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (subtitle.isNotBlank()) {
-                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = sem.onCabeceraSuave,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -254,9 +266,16 @@ private fun MarcoPantalla(
                 },
                 actions = {
                     accionExtra?.invoke()
-                    if (menuCuenta != null) menuCuenta() else if (!volver) TextButton(onClick = onAction) { Text(etiqueta) }
+                    if (menuCuenta != null) menuCuenta() else if (!volver) {
+                        TextButton(onClick = onAction, colors = ButtonDefaults.textButtonColors(contentColor = sem.onCabecera)) { Text(etiqueta) }
+                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = sem.cabecera,
+                    titleContentColor = sem.onCabecera,
+                    navigationIconContentColor = sem.onCabecera,
+                    actionIconContentColor = sem.onCabecera
+                )
             )
         },
         bottomBar = {
@@ -326,4 +345,79 @@ internal fun SectionTitle(text: String) {
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(top = FhEspacio.xs, bottom = FhEspacio.s)
     )
+}
+
+// ---- FH-017-UI: piezas visuales comunes ----
+
+/**
+ * Color de los iconos de la barra de estado: claros sobre la cabecera azul oscuro de las pantallas y oscuros sobre el
+ * fondo claro del inicio de sesion (en tema claro).
+ */
+@Composable
+internal fun IconosBarraEstado(claros: Boolean) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !claros
+    }
+}
+
+/**
+ * Tarjeta blanca con borde fino y franja lateral opcional (vencido, correccion...). Pulsable si recibe [onClick]; la
+ * franja se dibuja detras del contenido para no recortar texto con fuente grande.
+ */
+@Composable
+internal fun TarjetaFh(
+    modifier: Modifier = Modifier,
+    franja: Color? = null,
+    onClickLabel: String? = null,
+    onClick: (() -> Unit)? = null,
+    contenido: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick) else Modifier)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (franja != null) Modifier.drawBehind { drawRect(franja, size = Size(5.dp.toPx(), size.height)) } else Modifier)
+                .padding(start = if (franja != null) 5.dp + FhEspacio.m else FhEspacio.l, end = FhEspacio.l,
+                    top = FhEspacio.m, bottom = FhEspacio.m),
+            verticalArrangement = Arrangement.spacedBy(FhEspacio.xs),
+            content = contenido
+        )
+    }
+}
+
+/**
+ * Ubicacion de una obligacion o trabajo: «Zona común» (verde) o el local (azul), con icono y texto, de modo que la
+ * diferencia no dependa solo del color.
+ */
+@Composable
+internal fun EtiquetaUbicacion(zonaComun: Boolean, texto: String, modifier: Modifier = Modifier) {
+    val sem = FhTema.semanticos
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Icon(if (zonaComun) FhIcons.ZonaComun else FhIcons.Edificio, contentDescription = null,
+            tint = if (zonaComun) sem.zonaComun else sem.local, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(FhEspacio.xs))
+        Text(texto, style = MaterialTheme.typography.labelLarge, color = if (zonaComun) sem.zonaComun else sem.local)
+    }
+}
+
+/** Titulo de seccion con explicacion breve debajo (p. ej. «Plazos de las revisiones» / «Según la fecha límite»). */
+@Composable
+internal fun SeccionConAyuda(titulo: String, ayuda: String?) {
+    Column(Modifier.padding(top = FhEspacio.s, bottom = FhEspacio.xs)) {
+        Text(titulo, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        if (!ayuda.isNullOrBlank()) {
+            Text(ayuda, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
