@@ -185,7 +185,7 @@ class FacilityViewModel(application: Application) : AndroidViewModel(application
             limpiar = { inquilino = null; instalaciones = emptyList(); obligaciones = emptyList() },
             peticion = {
                 coroutineScope {
-                    val inq = async { repository.inquilino(localId) }
+                    val inq = async { inquilinoOpcional(localId) }
                     val ins = async { repository.instalaciones(localId) }
                     val obl = async { repository.obligaciones(localId) }
                     Triple(inq.await(), ins.await(), obl.await())
@@ -195,6 +195,17 @@ class FacilityViewModel(application: Application) : AndroidViewModel(application
             onSesionCaducada = caducar
         )
     }
+
+    // FH-019: el backend responde 404 en inquilino-actual cuando el local no tiene ocupacion vigente (contrato intencionado).
+    // Solo para gestion (ADMIN/EXPLOTACION) ese 404 significa "sin inquilino actual": el local existe y es accesible porque
+    // instalaciones y obligaciones, pedidas en paralelo, tienen que responder bien; si el local no existe, esas peticiones
+    // fallan y la ficha sigue mostrando el error. Para el resto de roles y codigos (401, 403, red...) el error se propaga.
+    private suspend fun inquilinoOpcional(localId: Long): InquilinoDto? =
+        try {
+            repository.inquilino(localId)
+        } catch (e: HttpException) {
+            if (e.code() == 404 && puedeGestionar) null else throw e
+        }
 
     fun cargarMantenimientos(obligacionId: Long, forzar: Boolean = false) {
         if (!forzar && !lecMantenimientos.necesitaRecarga(obligacionId)) return
