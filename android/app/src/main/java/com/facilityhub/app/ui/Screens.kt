@@ -425,6 +425,11 @@ fun LocalDetalleScreen(
                     )
                     inquilino.emailContacto?.takeIf { it.isNotBlank() }?.let { TextoSecundario(it) }
                 }
+                // FH-019: datos cargados sin error y sin ocupante vigente.
+                if (vm.inquilino == null && vm.lecLocal.cargada && vm.lecLocal.error == null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    TextoSecundario("Sin inquilino actual")
+                }
             }
         }
 
